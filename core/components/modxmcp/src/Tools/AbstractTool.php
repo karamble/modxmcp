@@ -41,13 +41,18 @@ abstract class AbstractTool implements ToolInterface
      * that is told "alias: must be unique" can fix its own call; one told
      * "operation failed" cannot.
      *
+     * $options is passed to modX::runProcessor() unchanged. Extras whose
+     * processors live outside the core use it for processors_path, e.g.
+     * ['processors_path' => MODX_CORE_PATH . 'components/contentblocks/processors/'].
+     *
      * @param array<string,mixed> $properties
+     * @param array<string,mixed> $options
      * @return array<string,mixed>
      * @throws McpException
      */
-    protected function runProcessor(modX $modx, string $action, array $properties = []): array
+    protected function runProcessor(modX $modx, string $action, array $properties = [], array $options = []): array
     {
-        $response = $modx->runProcessor($action, $properties);
+        $response = $modx->runProcessor($action, $properties, $options);
         if (!$response) {
             throw McpException::internal("Processor '{$action}' could not be loaded");
         }
