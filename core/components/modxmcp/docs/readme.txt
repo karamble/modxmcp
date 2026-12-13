@@ -7,6 +7,31 @@ administer it the way a person would through the Manager.
 Requires PHP 8.2+ and MODX 3.0+. Ships no third-party PHP dependencies.
 
 
+AT A GLANCE
+-----------
+
+- An agent can never do more than its MODX user. Each token is bound to a
+  MODX user, and every tool asks MODX for the permission the Manager
+  requires for the same action before it reads or writes anything. Resource
+  group and category policies apply as they do in the Manager. Scopes narrow
+  a token further, down to read-only.
+- Writes go through MODX processors, the code path the Manager uses, so
+  SeoSuite, Collections, cache invalidation and every lifecycle event react
+  to an agent's change exactly as they would to yours.
+- Credentials stay out of reach. Users, sessions, access-control rules,
+  system settings, media source credentials and modxmcp's own tokens are
+  blocked outright, with no setting that opens them, and fields that look
+  like secrets are masked.
+- Nothing to install on the client side. The endpoint speaks MCP's
+  Streamable HTTP natively: any MCP client connects with a URL and a bearer
+  token. No Node.js bridge, no local proxy.
+- Every call is accounted for. Tokens are stored hashed and can expire or be
+  limited to IP addresses, and every call is written to an audit log,
+  refusals included.
+- Extras can add their own tools through the OnMCPRegisterTools event and
+  get the same token, scope and audit handling for free.
+
+
 WHY THIS EXISTS
 ---------------
 
@@ -31,7 +56,7 @@ allowlists a class.
 AFTER INSTALLING
 ----------------
 
-Go to Components > modxmcp. The page shows your endpoint URL and lets you
+Go to Extras > MCP Server. The page shows your endpoint URL and lets you
 create a token. That is the whole setup.
 
 The endpoint is live from the moment you install, but a fresh install has
@@ -39,7 +64,7 @@ no tokens, so every request is rejected until you create one. Creating a
 token is the deliberate act that grants access; modxmcp.enabled exists as a
 kill switch if you ever need to shut the endpoint off in a hurry.
 
-1. Components > modxmcp > Tokens > Create token.
+1. Extras > MCP Server > Tokens > Create token.
 
    A token acts as a MODX user and can never do more than that user can do
    in the Manager. Every tool asks MODX for the permission the Manager
@@ -65,10 +90,10 @@ kill switch if you ever need to shut the endpoint off in a hurry.
    The token is shown once and stored hashed. It cannot be recovered.
 
 2. Point your MCP client at the endpoint URL shown on the page, with the
-   token as a bearer credential.
+   token as a bearer credential. See CONNECTING A CLIENT below.
 
 The endpoint is a resource created at install with a random alias, shown on
-the modxmcp page. It is a resource rather than a PHP file so that
+the MCP Server page. It is a resource rather than a PHP file so that
 modxmcp ships nothing web-accessible, which means it also works on sites
 that deny PHP execution under assets/. Rename its alias if you want a
 different URL; do not change its content, template or cacheable flag.
@@ -79,6 +104,35 @@ It ships DISABLED: until you set the modxmcp.enable_standalone_endpoint
 system setting to Yes it returns 404, so a site that only uses the
 resource route exposes no web-accessible PHP it did not choose. The
 resource route is always available regardless.
+
+
+CONNECTING A CLIENT
+-------------------
+
+The endpoint URL and the token are all a client needs. In Claude Code:
+
+  claude mcp add --transport http modx \
+    https://example.com/mcp-1a2b3c4d5e6f.html \
+    --header "Authorization: Bearer <token>"
+
+Clients configured with an mcpServers file take the same two values. This
+is the shape Claude Code's .mcp.json uses:
+
+  {
+    "mcpServers": {
+      "modx": {
+        "type": "http",
+        "url": "https://example.com/mcp-1a2b3c4d5e6f.html",
+        "headers": { "Authorization": "Bearer <token>" }
+      }
+    }
+  }
+
+Use the URL from the MCP Server page; the alias is random per install. Keep
+the token in the client's configuration, never in the URL. Once connected,
+ask the agent to call modxmcp_site_info first: it reports what the site
+contains, what the token's user may do, and the rules that apply to this
+particular site.
 
 
 PROTOCOL
@@ -163,7 +217,10 @@ Orientation and housekeeping
   cache_refresh       clear caches; rarely needed, since writes invalidate
 
 Schema and generic object access
-  schema_list         classes every installed extra defines
+  schema_list         classes every installed extra defines. A class that
+                      fails to load, such as one written for an older MODX,
+                      is listed apart with PHP's error instead of breaking
+                      the list
   schema_describe     fields, relations and whether access is permitted
   object_list         read rows of an allowlisted class
   object_save         write a row of an allowlisted class, outside processors
@@ -259,6 +316,16 @@ SECURITY NOTES
 - The Manager page needs assets/components/modxmcp/connector.php to be
   executable. If your site denies PHP under assets/, the page will not load
   its grids. The endpoint is unaffected; manage tokens from the CLI.
+
+
+COMPATIBILITY
+-------------
+
+modxmcp cannot share a site with the separate extra "MODX MCP" (package
+modx3mcp). Both register the MODX namespace modxmcp and install into
+core/components/modxmcp/, so installing either one over the other
+overwrites the other's files and breaks it, and uninstalling either removes
+the namespace both depend on. Use one or the other.
 
 
 UNINSTALLING

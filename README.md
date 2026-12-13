@@ -4,6 +4,15 @@ Exposes a MODX site over the [Model Context Protocol](https://modelcontextprotoc
 
 Requires PHP 8.2+ and MODX 3.0+. Ships no third-party PHP dependencies.
 
+## At a glance
+
+- **An agent can never do more than its MODX user.** Each token is bound to a MODX user, and every tool asks MODX for the permission the Manager requires for the same action before it reads or writes anything. Resource group and category policies apply as they do in the Manager. Scopes narrow a token further, down to read-only.
+- **Writes go through MODX processors**, the code path the Manager uses, so SeoSuite, Collections, cache invalidation and every lifecycle event react to an agent's change exactly as they would to yours.
+- **Credentials stay out of reach.** Users, sessions, access-control rules, system settings, media source credentials and modxmcp's own tokens are blocked outright, with no setting that opens them, and fields that look like secrets are masked.
+- **Nothing to install on the client side.** The endpoint speaks MCP's Streamable HTTP natively: any MCP client connects with a URL and a bearer token. No Node.js bridge, no local proxy.
+- **Every call is accounted for.** Tokens are stored hashed and can expire or be limited to IP addresses, and every call is written to an audit log, refusals included.
+- **Extras can add their own tools** through the `OnMCPRegisterTools` event and get the same token, scope and audit handling for free.
+
 ## Why this exists
 
 Tools that edit MODX by saving xPDO objects directly produce content that looks correct and is quietly broken. Saving a resource that way does not fire the Manager's save path, so SeoSuite never registers it and the page is absent from `sitemap.xml`; Collections never applies its rules and the page vanishes from listings; caches are not invalidated.
@@ -14,15 +23,17 @@ Two paths deliberately do not, because MODX ships no processor for them: generic
 
 ## Installing
 
-Download `modxmcp-<version>-pl.transport.zip` from the [releases page](https://github.com/karamble/modxmcp/releases) and install it through Package Management, or place it in `core/packages/` and install by signature.
+From the MODX Extras store: in the Manager, open **Extras → Installer → Download Extras**, search for `modxmcp`, and install it. The [store listing](https://extras.modx.com/package/modxmcp) has the same package.
+
+Or download `modxmcp-<version>-pl.transport.zip` from the [releases page](https://github.com/karamble/modxmcp/releases) and upload it through the Installer, or place it in `core/packages/` and install by signature.
 
 ## After installing
 
-Go to **Components → modxmcp**. The page shows your endpoint URL and lets you create a token. That is the whole setup.
+Go to **Extras → MCP Server**. The page shows your endpoint URL and lets you create a token. That is the whole setup.
 
 The endpoint is live from the moment you install, but a fresh install has no tokens, so every request is rejected until you create one. Creating a token is the deliberate act that grants access; `modxmcp.enabled` exists as a kill switch if you ever need to shut the endpoint off in a hurry.
 
-1. **Components → modxmcp → Tokens → Create token.**
+1. **Extras → MCP Server → Tokens → Create token.**
 
    A token acts as a MODX user and can never do more than that user can do in the Manager. Every tool asks MODX for the permission the Manager requires for the same action before it reads or writes anything, and a resource or element under a resource group or category policy is refused or left out of lists, as it is in the Manager. Which permission each tool asks for is listed under [Security notes](#security-notes). Pick the least privileged account that suffices; do not reach for an administrator out of habit. A token bound to a sudo user is limited by nothing but its scopes, as sudo is in the Manager.
 
@@ -30,11 +41,36 @@ The endpoint is live from the moment you install, but a fresh install has no tok
 
    The token is shown once and stored hashed. It cannot be recovered.
 
-2. Point your MCP client at the endpoint URL shown on the page, with the token as a bearer credential.
+2. Point your MCP client at the endpoint URL shown on the page, with the token as a bearer credential. See [Connecting a client](#connecting-a-client).
 
-The endpoint is a resource created at install with a random alias, shown on the modxmcp page. It is a resource rather than a PHP file so that modxmcp ships nothing web-accessible, which means it also works on sites that deny PHP execution under `assets/`. Rename its alias if you want a different URL; do not change its content, template or cacheable flag.
+The endpoint is a resource created at install with a random alias, shown on the MCP Server page. It is a resource rather than a PHP file so that modxmcp ships nothing web-accessible, which means it also works on sites that deny PHP execution under `assets/`. Rename its alias if you want a different URL; do not change its content, template or cacheable flag.
 
 A standalone PHP endpoint, `assets/components/modxmcp/mcp.php`, exists for sites that would rather point a client at a conventional connector file. It ships **disabled**: until you set the `modxmcp.enable_standalone_endpoint` system setting to Yes it returns 404, so a site that only uses the resource route exposes no web-accessible PHP it did not choose. The resource route is always available regardless.
+
+## Connecting a client
+
+The endpoint URL and the token are all a client needs. In Claude Code:
+
+```sh
+claude mcp add --transport http modx https://example.com/mcp-1a2b3c4d5e6f.html \
+  --header "Authorization: Bearer <token>"
+```
+
+Clients configured with an `mcpServers` file take the same two values. This is the shape Claude Code's `.mcp.json` uses:
+
+```json
+{
+  "mcpServers": {
+    "modx": {
+      "type": "http",
+      "url": "https://example.com/mcp-1a2b3c4d5e6f.html",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+Use the URL from the MCP Server page; the alias is random per install. Keep the token in the client's configuration, never in the URL. Once connected, ask the agent to call `modxmcp_site_info` first: it reports what the site contains, what the token's user may do, and the rules that apply to this particular site.
 
 ## Protocol
 
@@ -98,7 +134,7 @@ So check the base path of the source you mean to use before writing the allowlis
 
 | Tool | What it does |
 | --- | --- |
-| `schema_list` | Classes every installed extra defines |
+| `schema_list` | Classes every installed extra defines. A class that fails to load, such as one written for an older MODX, is listed apart with PHP's error rather than breaking the list |
 | `schema_describe` | Fields, relations and whether access is permitted |
 | `object_list` | Read rows of an allowlisted class |
 | `object_save` | Write a row of an allowlisted class, outside processors |
@@ -139,6 +175,10 @@ Some classes can never be reached through generic access, whatever the settings 
 - The optional standalone endpoint `assets/components/modxmcp/mcp.php` ships disabled and returns 404 until you set `modxmcp.enable_standalone_endpoint`. Leave it off unless you deliberately use it, so no site exposes web-accessible PHP it never chose; the resource route is unaffected either way.
 - The Manager page needs `assets/components/modxmcp/connector.php` to be executable. If your site denies PHP under `assets/`, the page will not load its grids. The endpoint is unaffected; manage tokens from the CLI.
 
+## Compatibility
+
+modxmcp cannot share a site with the separate extra "MODX MCP" (package `modx3mcp`). Both register the MODX namespace `modxmcp` and install into `core/components/modxmcp/`, so installing either one over the other overwrites the other's files and breaks it, and uninstalling either removes the namespace both depend on. Use one or the other.
+
 ## Uninstalling
 
 Removing the package leaves the `modxmcp_token` and `modxmcp_audit` tables in place, because the audit log is a security record and destroying it as a side effect of an uninstall is the wrong default. Drop them by hand if you mean to.
@@ -147,7 +187,7 @@ The endpoint resource is also left in place. Delete it manually.
 
 ## Developing
 
-`dev/README-deploy.md` covers deploying a working tree to a site over SSH, building the transport package, and testing against a live endpoint. Third-party extras can contribute their own tools through the `OnMCPRegisterTools` event; a failing plugin degrades to its tools being absent, never to a dead endpoint. A tool a plugin registers is responsible for its own MODX permission check, as a processor is: the registry checks only the token's scope. Tools extending `AbstractTool` inherit `requirePermission()`, `requirePolicy()` and `requireProcessorPermission()` for it. Registering a name that already exists replaces that tool in place, and `ToolRegistry::get()` returns the instance to delegate to, so an extra can wrap a built-in tool with rules of its own.
+`dev/README-deploy.md` covers deploying a working tree to a site over SSH, building the transport package, and testing against a live endpoint. Third-party extras can contribute their own tools through the `OnMCPRegisterTools` event; a failing plugin degrades to its tools being absent, never to a dead endpoint. A tool a plugin registers is responsible for its own MODX permission check, as a processor is: the registry checks only the token's scope. Tools extending `AbstractTool` inherit `requirePermission()`, `requirePolicy()` and `requireProcessorPermission()` for it, and `runProcessor()`, which writes through a MODX processor and reports its field errors. Its optional fourth argument is passed to `modX::runProcessor()` unchanged, so a tool can run its own extra's processors with `['processors_path' => ...]`. Registering a name that already exists replaces that tool in place, and `ToolRegistry::get()` returns the instance to delegate to, so an extra can wrap a built-in tool with rules of its own.
 
 ## License
 
