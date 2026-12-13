@@ -129,12 +129,16 @@ final class Authenticator
             'modxmcp will not act as the MODX user "%s" on this request: MODX reports session '
             . 'state %d, and it evaluates access policies only in state %d (a session it started '
             . 'itself). In any other state every permission check answers yes, so the request is '
-            . 'refused rather than served without them. The usual cause is the system setting '
-            . 'anonymous_sessions turned off while this endpoint is served through the snippet '
-            . 'resource: the front controller then starts no session and has already fixed the '
-            . 'state by the time modxmcp runs. Turn anonymous_sessions on (its default), or use '
-            . 'the standalone endpoint (assets/components/modxmcp/mcp.php), which starts its own '
-            . 'session. Nothing was read or written.',
+            . 'refused rather than served without them. MODX could not start a session of its '
+            . 'own here because something on this site set $_SESSION or started a PHP session '
+            . 'before MODX initialized (a plugin, an auto_prepend_file or another extra\'s '
+            . 'bootstrap, for example), which fixes the state before modxmcp runs. The system '
+            . 'setting anonymous_sessions is not the cause: when it is off, modxmcp starts the '
+            . 'session itself. Find what touches the session that early. If this happens only '
+            . 'on the snippet resource, the standalone endpoint '
+            . '(assets/components/modxmcp/mcp.php, enabled with the system setting '
+            . 'modxmcp.enable_standalone_endpoint) initializes MODX itself and may not be '
+            . 'affected. Nothing was read or written.',
             (string) $user->get('username'),
             $state,
             modX::SESSION_STATE_INITIALIZED

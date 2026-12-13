@@ -650,7 +650,8 @@ Session state
   checked, reads or writes. Both routes now let MODX start a session and discard
   it before any output, and a request on which MODX still would not evaluate
   policies is refused with a 503 for a non-sudo user rather than served open.
-  This needs anonymous_sessions on, which is the default.
+  anonymous_sessions does not matter: with it off, modxmcp starts the session
+  itself. (This entry first said the setting had to be on; see 1.3.0.)
 
 Standalone endpoint
 - The standalone connector, assets/components/modxmcp/mcp.php, now ships
