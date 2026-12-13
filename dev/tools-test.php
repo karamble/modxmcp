@@ -58,7 +58,6 @@ function call(string $url, string $token, string $tool, array $args = []): array
     ]);
     $raw    = curl_exec($ch);
     $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
 
     $body = json_decode((string) $raw, true);
     return [
@@ -115,7 +114,6 @@ curl_setopt_array($ch, [
     ],
 ]);
 $tools = json_decode((string) curl_exec($ch), true)['result']['tools'] ?? [];
-curl_close($ch);
 
 $names = array_column($tools, 'name');
 check('tools/list exposes the M3 surface', count($names) >= 11, count($names) . ' tools');

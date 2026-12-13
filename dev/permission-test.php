@@ -86,7 +86,6 @@ function call(string $url, string $token, string $tool, array $args = []): array
     $raw     = (string) curl_exec($ch);
     $status  = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $hsize   = (int) curl_getinfo($ch, CURLINFO_HEADER_SIZE);
-    curl_close($ch);
 
     $headers = substr($raw, 0, $hsize);
     $body    = json_decode(substr($raw, $hsize), true);
@@ -156,7 +155,6 @@ $list = (function () use ($endpoint, $tokens) {
         CURLOPT_TIMEOUT => 30,
     ]);
     $body = json_decode((string) curl_exec($ch), true);
-    curl_close($ch);
     return array_column($body['result']['tools'] ?? [], 'name');
 })();
 $has = fn(string $tool) => in_array($tool, $list, true);

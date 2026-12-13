@@ -31,7 +31,6 @@ function rpc(string $url, string $token, string $method, array $params): array
         CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_SLASHES),
         CURLOPT_HTTPHEADER => $headers, CURLOPT_TIMEOUT => 30]);
     $raw = curl_exec($ch);
-    curl_close($ch);
     return json_decode((string) $raw, true) ?: [];
 }
 

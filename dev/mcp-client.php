@@ -75,7 +75,6 @@ function mcp_call(string $url, string $token, string $method, array $params = []
     $raw    = curl_exec($ch);
     $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $err    = curl_error($ch);
-    curl_close($ch);
 
     return ['status' => $status, 'body' => json_decode((string)$raw, true), 'raw' => $raw, 'curl_error' => $err];
 }

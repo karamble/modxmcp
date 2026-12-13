@@ -70,7 +70,6 @@ function call(string $url, string $token, string $tool, array $args = []): array
         CURLOPT_TIMEOUT => 60,
     ]);
     $raw = curl_exec($ch);
-    curl_close($ch);
 
     $body = json_decode((string) $raw, true);
     return [
