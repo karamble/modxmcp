@@ -709,3 +709,46 @@ disabled unless its setting is turned on, so a site that used mcp.php must
 enable it after upgrading; and a token bound to a user with a narrower policy
 than the agent's work now receives a refusal naming the permission where it
 previously received data, which is the fix.
+
+1.3.0-pl
+========
+A small release: one addition to the extension point, one crash fixed, and an
+error message that sent administrators after the wrong setting. The first two
+came from raffy99, building tools for ContentBlocks on top of modxmcp.
+
+Extension point
+- AbstractTool::runProcessor() takes an optional fourth argument, $options,
+  passed to modX::runProcessor() unchanged. A tool another extra registers
+  through OnMCPRegisterTools can now run that extra's own processors by
+  setting processors_path, and keep the field-level failure messages the
+  wrapper reports instead of calling MODX directly. Existing callers are
+  unaffected. Contributed by raffy99 (#12).
+
+Discovery
+- A class that fails to load no longer takes modxmcp_schema_list down with it.
+  ClassGuard loads a class to learn what it descends from, and a class that
+  implements an interface or extends a parent this MODX no longer has throws
+  on load. The Gallery extra ships one: a MODX 2 media source implementing
+  modMediaSourceInterface, whose metadata is still discovered on MODX 3, so on
+  a site with Gallery installed schema_list failed outright. Such a class is
+  now withheld rather than guessed at: blocked for reads and writes, and
+  refused with PHP's own error instead of the credentials explanation the hard
+  block gives. schema_list lists it under a new unloadable key with its extra
+  and that error, apart from hard_blocked, so a site owner can see which extra
+  is broken. A site without such a class gets the response it always did.
+  Reported by raffy99 (#12).
+
+Corrections
+- The 503 a non-sudo token receives when MODX will not evaluate access policies
+  named anonymous_sessions turned off as its usual cause, and the 1.2.0 entry
+  said the snippet route needed the setting on. Neither holds: with it off,
+  modxmcp starts the session itself, and AmaZili measured a clean MODX 3.2.4
+  with the setting off serving the snippet route with every policy enforced.
+  The 503 comes from something setting $_SESSION or starting a PHP session
+  before MODX initializes, and the message now says so. It also names the
+  system setting that enables the standalone endpoint, which it recommended
+  without mentioning that 1.2.0 ships it disabled.
+
+Nothing in this release changes any site's data, and the upgrade rewrites files
+only. Existing system settings, tokens, the audit log and the endpoint resource
+are all preserved.
