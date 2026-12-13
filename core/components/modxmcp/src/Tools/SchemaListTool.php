@@ -50,6 +50,7 @@ final class SchemaListTool extends AbstractTool
         $only   = !empty($arguments['accessible_only']);
 
         $byExtra    = [];
+        $unloadable   = [];
         $blocked      = 0;
         $readable     = 0;
         $totalShown   = 0;
@@ -67,6 +68,15 @@ final class SchemaListTool extends AbstractTool
             $canRead     = $guard->canRead($class);
 
             if ($hardBlocked) {
+                // Withheld because it is broken, not because of what it
+                // holds, so it is not counted with the classes the note below
+                // says hold credentials. Named with PHP's reason instead: that
+                // is the only place a site owner learns an extra is broken.
+                $reason = $guard->unloadableReason($class);
+                if ($reason !== null) {
+                    $unloadable[] = ['class' => $class, 'extra' => $entry['extra'], 'error' => $reason];
+                    continue;
+                }
                 $blocked++;
                 // Only worth pointing at the media source tool when a media
                 // source is actually among what was withheld. Advertising it
@@ -93,7 +103,7 @@ final class SchemaListTool extends AbstractTool
 
         ksort($byExtra);
 
-        return [
+        $result = [
             'extras'            => $byExtra,
             'shown'             => $totalShown,
             'readable'          => $readable,
@@ -103,9 +113,18 @@ final class SchemaListTool extends AbstractTool
                 $readable,
                 $blocked,
                 $extra !== null || $search !== null || $only,
-                $mediaBlocked
+                $mediaBlocked,
+                count($unloadable)
             ),
         ];
+
+        // Only when there is something to say, so a healthy site's response
+        // keeps the shape it always had.
+        if ($unloadable !== []) {
+            $result['unloadable'] = $unloadable;
+        }
+
+        return $result;
     }
 
     /**
@@ -122,9 +141,23 @@ final class SchemaListTool extends AbstractTool
         int $readable,
         int $blocked,
         bool $filtered,
-        bool $mediaBlocked = false
+        bool $mediaBlocked = false,
+        int $unloadable = 0
     ): ?string
     {
+        // Ahead of every other case, which would each misdescribe it: there
+        // were classes, none is withheld for what it holds, and "nothing
+        // matched" or "nothing was discovered" would both be false.
+        if ($shown === 0 && $blocked === 0 && $unloadable > 0) {
+            return sprintf(
+                'Nothing to show: the %d %s fail to load on this site, so modxmcp withholds '
+                . 'them. Each entry under unloadable carries the error PHP gave. The extra that '
+                . 'defines them was most likely written for an older MODX version.',
+                $unloadable,
+                $filtered ? 'matching class(es)' : 'discovered class(es)'
+            );
+        }
+
         // Blocked before filtered, and the order is load-bearing. A search that
         // matches only hard-blocked classes is not a search that matched
         // nothing: "Nothing matched" would send the caller off to widen a

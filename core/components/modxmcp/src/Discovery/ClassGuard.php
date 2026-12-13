@@ -172,6 +172,24 @@ final class ClassGuard
      */
     private array $hardBlocked = [];
 
+    /**
+     * Classes that throw when PHP loads them, keyed by lowercased class name,
+     * with what PHP said.
+     *
+     * Testing ancestry loads the class, and a class that implements an
+     * interface or extends a parent this MODX no longer has throws on load. An
+     * extra written for MODX 2 can ship exactly that and still have its
+     * metadata discovered, as Gallery's legacy media source class does. Left
+     * uncaught, one such class took down schema_list for the whole site.
+     *
+     * Such a class is held to be blocked. Nothing can be done with it anyway,
+     * since any read would hit the same error, and a guard that cannot tell
+     * what a class descends from must not guess that it is harmless.
+     *
+     * @var array<string,string>
+     */
+    private array $unloadable = [];
+
     public function __construct(modX $modx)
     {
         $this->modx = $modx;
@@ -194,7 +212,25 @@ final class ClassGuard
             }
         }
 
-        return $this->descendsFrom($class, self::HARD_BLOCKED_DESCENDANTS_OF);
+        // descendsFrom() answers yes for a class it could not load, which is
+        // right for blocking and wrong here: pointing at media_source_list for
+        // a class nobody can tell is a media source would be a guess.
+        return $this->descendsFrom($class, self::HARD_BLOCKED_DESCENDANTS_OF)
+            && !isset($this->unloadable[strtolower($class)]);
+    }
+
+    /**
+     * What PHP said when the class failed to load, or null if it loaded.
+     *
+     * Asks isHardBlocked() first so the answer never depends on which check
+     * happened to run before. A class blocked by name is never loaded, and so
+     * is never reported here, which is correct: it is blocked for its name.
+     */
+    public function unloadableReason(string $class): ?string
+    {
+        $this->isHardBlocked($class);
+
+        return $this->unloadable[strtolower($class)] ?? null;
     }
 
     public function isHardBlocked(string $class): bool
@@ -252,17 +288,30 @@ final class ClassGuard
      * see. A class this guard cannot resolve at all falls through to the
      * allowlist, which is opt-in and therefore closed by default.
      *
+     * A class that throws while either lookup loads it counts as a descendant:
+     * see $unloadable. It is recorded on the first failure and not loaded again.
+     *
      * @param string[] $bases
      */
     private function descendsFrom(string $class, array $bases): bool
     {
-        foreach ($bases as $base) {
-            if (is_a($class, $base, true)) {
-                return true;
-            }
+        $key = strtolower($class);
+        if (isset($this->unloadable[$key])) {
+            return true;
         }
 
-        $ancestry = $this->modx->getAncestry($class);
+        try {
+            foreach ($bases as $base) {
+                if (is_a($class, $base, true)) {
+                    return true;
+                }
+            }
+
+            $ancestry = $this->modx->getAncestry($class);
+        } catch (\Throwable $e) {
+            $this->unloadable[$key] = $e->getMessage();
+            return true;
+        }
         if (!is_array($ancestry)) {
             return false;
         }
@@ -287,6 +336,17 @@ final class ClassGuard
     public function explainDenial(string $class, string $operation): string
     {
         if ($this->isHardBlocked($class)) {
+            // Checked first because the reason below would be false for it:
+            // a class that cannot load is withheld for being broken, not for
+            // what it holds.
+            $broken = $this->unloadableReason($class);
+            if ($broken !== null) {
+                return "{$class} cannot be loaded on this site, so modxmcp withholds it. PHP "
+                    . "reports: {$broken}. The extra that defines it was most likely written for "
+                    . 'an older MODX version; updating or removing that extra is the fix, and no '
+                    . 'modxmcp setting changes this.';
+            }
+
             $why = "Access to {$class} is permanently blocked by modxmcp. It holds credentials, "
                 . 'session data, access-control rules, system settings, media source '
                 . 'credentials, or modxmcp\'s own tokens and audit trail. No setting can '
